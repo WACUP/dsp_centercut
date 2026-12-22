@@ -38,7 +38,6 @@ typedef sint8				int8;
 
 #include <windows.h>
 #include <math.h>
-#include <strsafe.h>
 /*#include "winamp_dsp.h"/*/
 #include <winamp/dsp.h>/**/
 #include <loader/loader/utils.h>
@@ -75,6 +74,7 @@ int				mSampleRate;
 bool			mOutputCenter;
 bool			mBassToSides;
 int				mOutputDiscardBlocks;
+int				mFadeInSamples;
 uint32			mInputSamplesNeeded;
 uint32			mInputPos;
 unsigned		mBitRev[kWindowSize];
@@ -82,27 +82,27 @@ double			mPreWindow[kWindowSize];
 double			mPostWindow[kWindowSize];
 double			mSineTab[kWindowSize];
 double			mInput[kWindowSize][2];
-double			mOverlapC[kOverlapCount-1][kOverlapSize];
+double			mOverlapC[kOverlapCount - 1][kOverlapSize];
 double			mTempLBuffer[kWindowSize];
 double			mTempRBuffer[kWindowSize];
 double			mTempCBuffer[kWindowSize];
 
 
 void Lock(bool bRunning);
-winampDSPModule *GetModule(int which);
-void Config(struct winampDSPModule *thisModule);
-int Init_CenterCut(struct winampDSPModule *thisModule);
-int Init_Other(struct winampDSPModule *thisModule);
-void Quit_CenterCut(struct winampDSPModule *thisModule);
-void Quit_Other(struct winampDSPModule *thisModule);
+winampDSPModule* GetModule(int which);
+void Config(struct winampDSPModule* thisModule);
+int Init_CenterCut(struct winampDSPModule* thisModule);
+int Init_Other(struct winampDSPModule* thisModule);
+void Quit_CenterCut(struct winampDSPModule* thisModule);
+void Quit_Other(struct winampDSPModule* thisModule);
 //void DelayDLLUnload(HMODULE hDllInstance);
-int ModifySamples_Sides(struct winampDSPModule *thisModule, short int *samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
-int ModifySamples_Center(struct winampDSPModule *thisModule, short int *samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
-int ModifySamples_SidesBTS(struct winampDSPModule *thisModule, short int *samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
-int ModifySamples_CenterBTS(struct winampDSPModule *thisModule, short int *samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
-int ModifySamples_Classic(struct winampDSPModule *thisModule, short int *samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
-int CenterCutProcessSamples(uint8 *inSamples, int inSampleCount, uint8 *outSamples, int bitsPerSample, int sampleRate, bool outputCenter, bool bassToSides);
-void ConvertSamples(int type, uint8 *sampB, double *sampD, int sampleCount, int bitsPerSample, int chanCount);
+int ModifySamples_Sides(struct winampDSPModule* thisModule, short int* samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
+int ModifySamples_Center(struct winampDSPModule* thisModule, short int* samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
+int ModifySamples_SidesBTS(struct winampDSPModule* thisModule, short int* samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
+int ModifySamples_CenterBTS(struct winampDSPModule* thisModule, short int* samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
+int ModifySamples_Classic(struct winampDSPModule* thisModule, short int* samples, int sampleCount, int bitsPerSample, int chanCount, int sampleRate);
+int CenterCutProcessSamples(uint8* inSamples, int inSampleCount, uint8* outSamples, int bitsPerSample, int sampleRate, bool outputCenter, bool bassToSides);
+void ConvertSamples(int type, uint8* sampB, double* sampD, int sampleCount, int bitsPerSample, int chanCount);
 void OutputBufferInit();
 void OutputBufferFree();
 void OutputBufferReadComplete();
@@ -113,9 +113,9 @@ void CenterCut_Finish();
 bool CenterCut_Run();
 
 #ifndef _WIN64
-winampDSPHeader dspHeader = { DSP_HDRVER, "Center Cut v1.4.4", GetModule };
+winampDSPHeader dspHeader = { DSP_HDRVER, "Center Cut v1.4.5", GetModule };
 #else
-winampDSPHeader dspHeader = { DSP_HDRVER, TEXT("Center Cut v1.4.4"), GetModule };
+winampDSPHeader dspHeader = { DSP_HDRVER, TEXT("Center Cut v1.4.5"), GetModule };
 #endif
 
 winampDSPModule modSide = {
@@ -191,7 +191,6 @@ winampDSPModule modClassic = {
 	Quit_Other,
 	NULL
 };
-
 
 void Lock(bool bRunning) {
 	if (bRunning) {
@@ -702,6 +701,7 @@ bool CenterCut_Start() {
 	mInputPos = 0;
 
 	mOutputDiscardBlocks = kOverlapCount - 1;
+	mFadeInSamples = 0;
 
 	memset(mInput, 0, sizeof mInput);
 	memset(mOverlapC, 0, sizeof mOverlapC);
@@ -720,7 +720,7 @@ bool CenterCut_Start() {
 
 		mPreWindow[i] = tmp[mBitRev[i]] * 0.5 * (2.0 / (double)kOverlapCount);
 	}
-	delete[] tmp;
+	delete tmp;
 
 	CreatePostWindow(mPostWindow, kWindowSize, kPostWindowPower);
 
@@ -815,6 +815,12 @@ bool CenterCut_Run() {
 			else {
 				outBuffer[0] = l;
 				outBuffer[1] = r;
+			}
+			if (mFadeInSamples < kWindowSize) {
+				const double fade = (double)mFadeInSamples / (double)kWindowSize;
+				outBuffer[0] *= fade;
+				outBuffer[1] *= fade;
+				++mFadeInSamples;
 			}
 			outBuffer += 2;
 
